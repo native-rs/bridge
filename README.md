@@ -1,31 +1,46 @@
 <p align="center">
-  <img src="media/banner.gif" width="920" alt="bridge · Приложения, которые связаны.">
+  <a href="media/banner.gif">
+    <picture>
+      <source media="(prefers-reduced-motion: no-preference)" srcset="media/cover-motion.webp" type="image/webp">
+      <img src="media/cover.png" alt="Bridge · Привычные действия за пределами одного приложения" width="920" height="306">
+    </picture>
+  </a>
 </p>
 
-<h1 align="center">bridge</h1>
-
-<p align="center">Снял фрагмент в одном приложении, вернул его из истории в другом. Bridge задуман для таких переходов между инструментами.</p>
+<h1 align="center">Bridge · Привычные действия за пределами одного приложения</h1>
 
 <p align="center">
-  <a href="https://github.com/native-rs"><img src="media/action-1.png" width="149" height="37" alt="Открыть native."></a>
-  <a href="https://github.com/native-rs/bridge/issues"><img src="media/action-2.png" width="195" height="37" alt="Идеи и обратная связь"></a>
+  Снял фрагмент в одном приложении, вернул его из истории в другом. Bridge задуман для таких переходов между инструментами.
 </p>
 
 <p align="center">
-  <img src="media/badge-1.png" width="72" height="27" alt="Windows">
-  <img src="media/badge-2.png" width="97" height="27" alt="В разработке">
+  <a href="https://github.com/native-rs/bridge/issues/new"><img src="media/cta-1.png" width="192" height="39" alt="Предложить сценарий"></a>
+  <a href="https://github.com/native-rs#компоненты"><img src="media/cta-2.png" width="152" height="39" alt="Все компоненты"></a>
 </p>
 
-> Проект в работе. Здесь описано, что готовится для первой версии.
+<p align="center">
+  <img src="media/status-1.png" width="80" height="27" alt="Windows">
+  <img src="media/status-2.png" width="108" height="27" alt="В разработке">
+</p>
+
+<p align="center">
+  <a href="#что-готовим">Что готовим</a> · <a href="#пример">Сценарий</a> · <a href="media/banner.gif">Открыть анимацию</a>
+</p>
+
+> Готовится первый выпуск.
 
 ## Что готовим
 
-- **Связать привычные действия.** Продолжать то, что начал в одной утилите, в другой. Например, вернуться к снимку через историю буфера.
-- **Дать приложениям вход из Windows.** Повторно использовать рабочие сочетания клавиш и системные точки входа там, где это уместно.
-- **Собирать инструменты по одному.** Связывать установленные приложения, сохраняя возможность пользоваться каждым отдельно.
+<table>
+  <tr><td width="33%" valign="top"><strong>Связать привычные действия</strong><br>Продолжать то, что начал в одной утилите, в другой. Например, вернуться к снимку через историю буфера.</td><td width="33%" valign="top"><strong>Дать приложениям вход из Windows</strong><br>Повторно использовать рабочие сочетания клавиш и системные точки входа там, где это уместно.</td><td width="33%" valign="top"><strong>Собирать инструменты по одному</strong><br>Связывать установленные приложения, сохраняя возможность пользоваться каждым отдельно.</td></tr>
+</table>
 
-## Связанные проекты
+## Пример
 
-- [srez](https://github.com/native-rs/srez) — захват экрана.
-- [clip](https://github.com/native-rs/clip) — история буфера.
-<p align="center"><a href="https://github.com/native-rs">native. · Windows, refined.</a></p>
+**Снимок из Среза снова в работе.** Снять фрагмент в Срезе, вернуться к нему через историю Clip и вставить в другое приложение. Bridge нужен для таких переходов.
+
+## В составе native.
+
+[Срез](https://github.com/native-rs/srez) · [Clip](https://github.com/native-rs/clip)
+
+[Весь каталог](https://github.com/native-rs#компоненты)
