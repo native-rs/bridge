@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.webp" width="960" alt="bridge · Приложения, которые связаны.">
+  <img src="media/banner.gif" width="920" alt="bridge · Приложения, которые связаны.">
 </p>
 
 <h1 align="center">bridge</h1>
