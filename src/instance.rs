@@ -1,65 +1,78 @@
-//! Single-instance naming and Win32 named mutex guard.
+//! Single-instance mutex guard and Windows session ID lookup.
 
-/// Error returned when creating or validating an instance guard.
-#[derive(Debug, thiserror::Error)]
+use thiserror::Error;
+
+#[derive(Debug, Error)]
 pub enum InstanceError {
-    #[error("invalid native. app identifier")]
+    #[error("invalid application identifier")]
     InvalidAppId,
     #[error("another instance is already running")]
     AlreadyRunning,
-    #[cfg(windows)]
-    #[error("Win32 mutex error: {0}")]
-    Os(std::io::Error),
+    #[error("OS error while acquiring instance lock: {0}")]
+    Os(#[from] std::io::Error),
 }
 
-/// Validates an application slug (e.g. `clip`, `run`, `path`) and formats a per-user mutex name.
-pub fn mutex_name(app_slug: &str) -> Result<String, InstanceError> {
-    if app_slug.is_empty()
-        || app_slug.len() > 48
-        || !app_slug
+/// Formats the per-session Windows mutex name for a `native.` application.
+pub fn mutex_name(app_id: &str) -> Result<String, InstanceError> {
+    if app_id.is_empty()
+        || app_id.len() > 32
+        || !app_id
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     {
         return Err(InstanceError::InvalidAppId);
     }
-    Ok(format!("Local\\native.{app_slug}.instance"))
+    Ok(format!("Local\\native.{app_id}.instance"))
 }
 
 #[cfg(windows)]
-pub struct SingleInstance {
-    handle: windows_sys::Win32::Foundation::HANDLE,
-}
+mod win {
+    use super::{InstanceError, mutex_name};
+    use std::io;
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
+        System::Threading::{CreateMutexW, GetCurrentProcessId, ProcessIdToSessionId},
+    };
 
-#[cfg(windows)]
-impl SingleInstance {
-    pub fn acquire(app_slug: &str) -> Result<Self, InstanceError> {
-        use std::os::windows::ffi::OsStrExt;
-        use std::ptr::null;
-        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
-        use windows_sys::Win32::System::Threading::CreateMutexW;
+    /// Returns the current Windows terminal-services session ID for scoping Named Pipes.
+    pub fn current_session_id() -> Result<u32, InstanceError> {
+        let pid = unsafe { GetCurrentProcessId() };
+        let mut session_id = 0u32;
+        let ok = unsafe { ProcessIdToSessionId(pid, &mut session_id) };
+        if ok == 0 {
+            return Err(InstanceError::Os(io::Error::last_os_error()));
+        }
+        Ok(session_id)
+    }
 
-        let name = mutex_name(app_slug)?;
-        let wide: Vec<u16> = std::ffi::OsStr::new(&name)
-            .encode_wide()
-            .chain([0])
-            .collect();
-        let handle = unsafe { CreateMutexW(null(), 0, wide.as_ptr()) };
-        if handle.is_null() {
-            return Err(InstanceError::Os(std::io::Error::last_os_error()));
+    pub struct SingleInstance {
+        handle: HANDLE,
+    }
+
+    impl SingleInstance {
+        pub fn acquire(app_id: &str) -> Result<Self, InstanceError> {
+            let name = mutex_name(app_id)?;
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            let handle = unsafe { CreateMutexW(std::ptr::null(), 1, wide.as_ptr()) };
+            if handle.is_null() {
+                return Err(InstanceError::Os(io::Error::last_os_error()));
+            }
+            if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                unsafe { CloseHandle(handle) };
+                return Err(InstanceError::AlreadyRunning);
+            }
+            Ok(Self { handle })
         }
-        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            unsafe { CloseHandle(handle) };
-            return Err(InstanceError::AlreadyRunning);
+    }
+
+    impl Drop for SingleInstance {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.handle);
+            }
         }
-        Ok(Self { handle })
     }
 }
 
 #[cfg(windows)]
-impl Drop for SingleInstance {
-    fn drop(&mut self) {
-        unsafe {
-            windows_sys::Win32::Foundation::CloseHandle(self.handle);
-        }
-    }
-}
+pub use win::{SingleInstance, current_session_id};

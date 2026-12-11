@@ -1,79 +1,114 @@
-//! Portable global hotkey definitions and Win32 registration helpers.
+//! Global hotkey descriptors and RAII Win32 `RegisterHotKey` support.
 
-use std::fmt;
+use thiserror::Error;
 
-/// Modifier bitmask for global hotkeys.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct Modifiers(u8);
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Modifiers {
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub win: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hotkey {
+    pub id: i32,
+    pub modifiers: Modifiers,
+    /// Win32 Virtual-Key code (e.g. `0x56` for `'V'`).
+    pub vk: u32,
+}
+
+#[derive(Debug, Error)]
+pub enum HotkeyError {
+    #[error("failed to register global hotkey (id={id}): {source}")]
+    RegisterFailed {
+        id: i32,
+        #[source]
+        source: std::io::Error,
+    },
+}
 
 impl Modifiers {
-    pub const NONE: Self = Self(0);
-    pub const ALT: Self = Self(1 << 0);
-    pub const CTRL: Self = Self(1 << 1);
-    pub const SHIFT: Self = Self(1 << 2);
-    pub const WIN: Self = Self(1 << 3);
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub const fn contains(self, other: Self) -> bool {
-        (self.0 & other.0) == other.0
-    }
-
-    #[cfg(windows)]
+    /// Converts modifiers into Win32 `MOD_*` bitflags with `MOD_NOREPEAT` enabled.
     pub const fn to_win32(self) -> u32 {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
-        };
+        const MOD_ALT: u32 = 0x0001;
+        const MOD_CONTROL: u32 = 0x0002;
+        const MOD_SHIFT: u32 = 0x0004;
+        const MOD_WIN: u32 = 0x0008;
+        const MOD_NOREPEAT: u32 = 0x4000;
+
         let mut flags = MOD_NOREPEAT;
-        if self.contains(Self::ALT) {
+        if self.alt {
             flags |= MOD_ALT;
         }
-        if self.contains(Self::CTRL) {
+        if self.ctrl {
             flags |= MOD_CONTROL;
         }
-        if self.contains(Self::SHIFT) {
+        if self.shift {
             flags |= MOD_SHIFT;
         }
-        if self.contains(Self::WIN) {
+        if self.win {
             flags |= MOD_WIN;
         }
         flags
     }
 }
 
-/// A keyboard shortcut binding (`modifiers` + Windows virtual-key code).
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct Hotkey {
-    pub modifiers: Modifiers,
-    pub vk: u32,
-}
+#[cfg(windows)]
+mod win {
+    use super::{Hotkey, HotkeyError};
+    use std::io;
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        UI::{
+            Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey},
+            WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WM_HOTKEY},
+        },
+    };
 
-impl Hotkey {
-    pub const fn new(modifiers: Modifiers, vk: u32) -> Self {
-        Self { modifiers, vk }
+    /// RAII registration of a Win32 global hotkey. Unregisters automatically on drop.
+    pub struct RegisteredHotkey {
+        hwnd: HWND,
+        id: i32,
+    }
+
+    impl RegisteredHotkey {
+        pub fn register(hwnd: isize, hotkey: Hotkey) -> Result<Self, HotkeyError> {
+            let hwnd = hwnd as HWND;
+            let ok =
+                unsafe { RegisterHotKey(hwnd, hotkey.id, hotkey.modifiers.to_win32(), hotkey.vk) };
+            if ok == 0 {
+                return Err(HotkeyError::RegisterFailed {
+                    id: hotkey.id,
+                    source: io::Error::last_os_error(),
+                });
+            }
+            Ok(Self {
+                hwnd,
+                id: hotkey.id,
+            })
+        }
+
+        pub fn id(&self) -> i32 {
+            self.id
+        }
+    }
+
+    impl Drop for RegisteredHotkey {
+        fn drop(&mut self) {
+            unsafe {
+                UnregisterHotKey(self.hwnd, self.id);
+            }
+        }
+    }
+
+    /// Non-blocking poll for a queued `WM_HOTKEY` message; returns the hotkey ID if present.
+    pub fn poll_hotkey_message(hwnd: isize) -> Option<i32> {
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        let has = unsafe { PeekMessageW(&mut msg, hwnd as HWND, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) };
+        (has != 0).then_some(msg.wParam as i32)
     }
 }
 
-impl fmt::Display for Hotkey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut parts = Vec::with_capacity(5);
-        if self.modifiers.contains(Modifiers::WIN) {
-            parts.push("Win");
-        }
-        if self.modifiers.contains(Modifiers::CTRL) {
-            parts.push("Ctrl");
-        }
-        if self.modifiers.contains(Modifiers::ALT) {
-            parts.push("Alt");
-        }
-        if self.modifiers.contains(Modifiers::SHIFT) {
-            parts.push("Shift");
-        }
-        for part in parts {
-            write!(f, "{part} + ")?;
-        }
-        write!(f, "VK(0x{:02X})", self.vk)
-    }
-}
+#[cfg(windows)]
+pub use win::{RegisteredHotkey, poll_hotkey_message};

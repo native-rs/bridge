@@ -1,73 +1,99 @@
-//! Windows 11 DWM surface helpers (Mica, Mica Alt, Acrylic, rounded corners, dark frame).
+//! Windows 11 DWM backdrop (Mica / Mica Alt / Acrylic), dark titlebar, and rounded corners.
 
-/// Supported Windows 11 DWM backdrop materials matching `native-rs/design` v2 tokens.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+use thiserror::Error;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Backdrop {
     None,
     Mica,
-    #[default]
-    MicaAlt,
     Acrylic,
+    MicaAlt,
 }
 
-/// Corner rounding preference for top-level windows and popups.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CornerStyle {
-    #[default]
+    Default,
+    Square,
     Round,
     RoundSmall,
-    Square,
 }
 
-/// Desired native Windows 11 frame appearance.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WindowChrome {
-    pub dark_mode: bool,
     pub backdrop: Backdrop,
     pub corners: CornerStyle,
+    pub dark_mode: bool,
+}
+
+#[derive(Debug, Error)]
+pub enum WindowError {
+    #[error("DwmSetWindowAttribute(attr={attribute}) failed with HRESULT 0x{hresult:08X}")]
+    DwmFailed { attribute: u32, hresult: i32 },
+}
+
+impl Default for WindowChrome {
+    fn default() -> Self {
+        Self {
+            backdrop: Backdrop::MicaAlt,
+            corners: CornerStyle::Round,
+            dark_mode: false,
+        }
+    }
 }
 
 #[cfg(windows)]
-pub fn apply_chrome(hwnd: windows_sys::Win32::Foundation::HWND, chrome: WindowChrome) {
+mod win {
+    use super::{Backdrop, CornerStyle, WindowChrome, WindowError};
     use std::ffi::c_void;
-    use std::mem::size_of;
-    use windows_sys::Win32::Graphics::Dwm::{
-        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW,
-        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-        DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        Graphics::Dwm::{
+            DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute,
+        },
     };
 
-    let dark: i32 = i32::from(chrome.dark_mode);
-    let corner = match chrome.corners {
-        CornerStyle::Round => DWMWCP_ROUND,
-        CornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
-        CornerStyle::Square => DWMWCP_DONOTROUND,
-    };
-    let backdrop = match chrome.backdrop {
-        Backdrop::None => DWMSBT_NONE,
-        Backdrop::Mica => DWMSBT_MAINWINDOW,
-        Backdrop::MicaAlt => DWMSBT_TABBEDWINDOW,
-        Backdrop::Acrylic => DWMSBT_TRANSIENTWINDOW,
-    };
+    fn set_attr(hwnd: HWND, attribute: u32, value: u32) -> Result<(), WindowError> {
+        let hr = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                attribute,
+                (&value as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if hr < 0 {
+            return Err(WindowError::DwmFailed {
+                attribute,
+                hresult: hr,
+            });
+        }
+        Ok(())
+    }
 
-    unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-            (&raw const dark) as *const c_void,
-            size_of::<i32>() as u32,
-        );
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-            (&raw const corner) as *const c_void,
-            size_of::<i32>() as u32,
-        );
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_SYSTEMBACKDROP_TYPE as u32,
-            (&raw const backdrop) as *const c_void,
-            size_of::<i32>() as u32,
-        );
+    /// Applies Windows 11 DWM dark mode, rounded corners, and Mica/Acrylic backdrop to an `HWND`.
+    pub fn apply_chrome(hwnd: isize, chrome: WindowChrome) -> Result<(), WindowError> {
+        let hwnd = hwnd as HWND;
+        let dark: u32 = u32::from(chrome.dark_mode);
+        let corner: u32 = match chrome.corners {
+            CornerStyle::Default => 0,
+            CornerStyle::Square => 1,
+            CornerStyle::Round => 2,
+            CornerStyle::RoundSmall => 3,
+        };
+        let backdrop: u32 = match chrome.backdrop {
+            Backdrop::None => 1,
+            Backdrop::Mica => 2,
+            Backdrop::Acrylic => 3,
+            Backdrop::MicaAlt => 4,
+        };
+
+        set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, dark)?;
+        set_attr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, corner)?;
+        set_attr(hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32, backdrop)?;
+        Ok(())
     }
 }
+
+#[cfg(windows)]
+pub use win::apply_chrome;
