@@ -73,8 +73,8 @@ mod win {
     };
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
-            INVALID_HANDLE_VALUE,
+            CloseHandle, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError,
+            HANDLE, INVALID_HANDLE_VALUE,
         },
         Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX},
         System::Pipes::{
@@ -159,8 +159,16 @@ mod win {
         /// Blocks until a client connects and returns its stream.
         pub fn accept(&mut self) -> Result<File, IpcError> {
             let connected = unsafe { ConnectNamedPipe(self.pending, std::ptr::null_mut()) };
-            if connected == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
-                return Err(IpcError::Io(io::Error::last_os_error()));
+            if connected == 0 {
+                let code = unsafe { GetLastError() };
+                // ERROR_NO_DATA: the client connected and already closed. Hand the dead stream
+                // to the caller (its first read fails) so the instance is never reused.
+                if code != ERROR_PIPE_CONNECTED && code != ERROR_NO_DATA {
+                    let err = io::Error::from_raw_os_error(code as i32);
+                    let fresh = create_instance(&self.path, false)?;
+                    unsafe { CloseHandle(std::mem::replace(&mut self.pending, fresh)) };
+                    return Err(IpcError::Io(err));
+                }
             }
             let next = create_instance(&self.path, false)?;
             let client = std::mem::replace(&mut self.pending, next);

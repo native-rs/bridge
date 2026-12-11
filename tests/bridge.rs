@@ -136,7 +136,12 @@ mod windows {
             Err(IpcError::Io(_))
         ));
 
+        // A client that leaves before `accept` must not block the ones after it.
+        drop(connect_pipe(&endpoint, session, Duration::from_secs(5)).unwrap());
+
         let server = thread::spawn(move || {
+            let mut gone = listener.accept().unwrap();
+            assert!(read_frame(&mut gone).is_err());
             for _ in 0..2 {
                 let mut stream = listener.accept().unwrap();
                 let mut request = read_frame(&mut stream).unwrap();
