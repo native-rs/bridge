@@ -1,11 +1,9 @@
-<p>
-  <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="media/showcase.webp" type="image/webp">
-    <img src="media/showcase.png" alt="Bridge — интеграция с Windows" width="1160">
-  </picture>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/bridge-dark.svg">
+  <img src="media/bridge-light.svg" alt="Bridge — интеграция с Windows" width="100%">
+</picture>
 
-Снял фрагмент в одном приложении, вернул его из истории в другом. Bridge задуман для таких переходов между инструментами.
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Снял фрагмент в одном приложении, вернул его из истории в другом. Bridge задуман для таких переходов между инструментами.
 
 В разработке · [Предложить сценарий](https://github.com/native-rs/bridge/issues/new)
 
