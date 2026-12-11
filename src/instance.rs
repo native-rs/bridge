@@ -31,7 +31,10 @@ mod win {
     use std::io;
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
-        System::Threading::{CreateMutexW, GetCurrentProcessId, ProcessIdToSessionId},
+        System::{
+            RemoteDesktop::ProcessIdToSessionId,
+            Threading::{CreateMutexW, GetCurrentProcessId},
+        },
     };
 
     /// Returns the current Windows terminal-services session ID for scoping Named Pipes.
