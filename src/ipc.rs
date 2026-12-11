@@ -1,4 +1,4 @@
-//! Session-scoped Windows Named Pipe framing (`MAX_FRAME = 256 KiB`) and server/client helpers.
+//! Session-scoped Named Pipe transport: bounded frames, a listener and a client.
 
 use std::io::{self, Read, Write};
 use thiserror::Error;
@@ -69,30 +69,34 @@ mod win {
         fs::{File, OpenOptions},
         io,
         os::windows::io::{FromRawHandle, RawHandle},
+        time::{Duration, Instant},
     };
     use windows_sys::Win32::{
-        Foundation::{ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE},
-        Storage::FileSystem::PIPE_ACCESS_DUPLEX,
+        Foundation::{
+            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
+            INVALID_HANDLE_VALUE,
+        },
+        Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX},
         System::Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-            PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+            PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
         },
     };
 
-    /// Connects to a local session-scoped `native.` Named Pipe server.
-    pub fn connect_pipe(endpoint: &str, session_id: u32) -> Result<File, IpcError> {
-        let path = pipe_path(endpoint, session_id)?;
-        Ok(OpenOptions::new().read(true).write(true).open(path)?)
+    fn wide(path: &str) -> Vec<u16> {
+        path.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// Creates a local-only Named Pipe instance and waits for one client connection.
-    pub fn accept_pipe_once(endpoint: &str, session_id: u32) -> Result<File, IpcError> {
-        let path = pipe_path(endpoint, session_id)?;
-        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    fn create_instance(path: &[u16], first: bool) -> io::Result<HANDLE> {
+        let open_mode = if first {
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE
+        } else {
+            PIPE_ACCESS_DUPLEX
+        };
         let handle = unsafe {
             CreateNamedPipeW(
-                wide.as_ptr(),
-                PIPE_ACCESS_DUPLEX,
+                path.as_ptr(),
+                open_mode,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 PIPE_UNLIMITED_INSTANCES,
                 MAX_FRAME as u32,
@@ -102,19 +106,77 @@ mod win {
             )
         };
         if handle == INVALID_HANDLE_VALUE {
-            return Err(IpcError::Io(io::Error::last_os_error()));
+            return Err(io::Error::last_os_error());
         }
-        let connected = unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) };
-        if connected == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
-            let err = io::Error::last_os_error();
-            unsafe { windows_sys::Win32::Foundation::CloseHandle(handle) };
-            return Err(IpcError::Io(err));
+        Ok(handle)
+    }
+
+    /// Connects to a session-scoped pipe, waiting up to `timeout` while every instance is busy.
+    pub fn connect_pipe(
+        endpoint: &str,
+        session_id: u32,
+        timeout: Duration,
+    ) -> Result<File, IpcError> {
+        let path = pipe_path(endpoint, session_id)?;
+        let wide_path = wide(&path);
+        let deadline = Instant::now() + timeout;
+        loop {
+            match OpenOptions::new().read(true).write(true).open(&path) {
+                Ok(file) => return Ok(file),
+                Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(IpcError::Io(err));
+                    }
+                    let millis = left.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32;
+                    unsafe { WaitNamedPipeW(wide_path.as_ptr(), millis) };
+                }
+                Err(err) => return Err(IpcError::Io(err)),
+            }
         }
-        // SAFETY: `handle` is a valid owned OS pipe handle.
-        let file = unsafe { File::from_raw_handle(handle as RawHandle) };
-        Ok(file)
+    }
+
+    /// Pipe server that owns the endpoint name for its whole lifetime.
+    ///
+    /// The first instance is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so binding fails if
+    /// another process already serves this name. A spare instance always exists between
+    /// `accept` calls, so clients never see the name disappear.
+    pub struct PipeListener {
+        path: Vec<u16>,
+        pending: HANDLE,
+    }
+
+    // SAFETY: the pending handle is owned exclusively and only used through `&mut self`.
+    unsafe impl Send for PipeListener {}
+
+    impl PipeListener {
+        pub fn bind(endpoint: &str, session_id: u32) -> Result<Self, IpcError> {
+            let path = wide(&pipe_path(endpoint, session_id)?);
+            let pending = create_instance(&path, true)?;
+            Ok(Self { path, pending })
+        }
+
+        /// Blocks until a client connects and returns its stream.
+        pub fn accept(&mut self) -> Result<File, IpcError> {
+            let connected = unsafe { ConnectNamedPipe(self.pending, std::ptr::null_mut()) };
+            if connected == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
+                return Err(IpcError::Io(io::Error::last_os_error()));
+            }
+            let next = create_instance(&self.path, false)?;
+            let client = std::mem::replace(&mut self.pending, next);
+            // SAFETY: `client` is a connected pipe handle owned by nobody else.
+            Ok(unsafe { File::from_raw_handle(client as RawHandle) })
+        }
+    }
+
+    impl Drop for PipeListener {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.pending);
+            }
+        }
     }
 }
 
 #[cfg(windows)]
-pub use win::{accept_pipe_once, connect_pipe};
+pub use win::{PipeListener, connect_pipe};

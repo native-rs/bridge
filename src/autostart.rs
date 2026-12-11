@@ -6,6 +6,8 @@ use thiserror::Error;
 pub enum AutostartError {
     #[error("invalid autostart entry name")]
     InvalidName,
+    #[error("executable path must be absolute and free of quotes and control characters")]
+    InvalidPath,
     #[error("registry operation failed with win32 code {0}")]
     Registry(u32),
 }
@@ -23,9 +25,20 @@ pub fn validate_entry_name(name: &str) -> Result<(), AutostartError> {
     Ok(())
 }
 
+/// Builds the quoted `Run` command line for an absolute executable path.
+pub fn run_command(exe_path: &str) -> Result<String, AutostartError> {
+    let bytes = exe_path.as_bytes();
+    let drive = bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":\\";
+    let unc = exe_path.starts_with("\\\\");
+    if !(drive || unc) || exe_path.chars().any(|c| c == '"' || c.is_control()) {
+        return Err(AutostartError::InvalidPath);
+    }
+    Ok(format!("\"{exe_path}\""))
+}
+
 #[cfg(windows)]
 mod win {
-    use super::{AutostartError, validate_entry_name};
+    use super::{AutostartError, run_command, validate_entry_name};
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
         RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
@@ -36,6 +49,11 @@ mod win {
     /// Enables or disables per-user login autostart for a `native.` utility.
     pub fn set_autostart(name: &str, exe_path: &str, enabled: bool) -> Result<(), AutostartError> {
         validate_entry_name(name)?;
+        let command = if enabled {
+            run_command(exe_path)?
+        } else {
+            String::new()
+        };
         let subkey: Vec<u16> = RUN_SUBKEY.encode_utf16().collect();
         let mut hkey: HKEY = std::ptr::null_mut();
         let status = unsafe {
@@ -53,10 +71,7 @@ mod win {
 
         let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         let result = if enabled {
-            let wide_val: Vec<u16> = format!("\"{exe_path}\"")
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
+            let wide_val: Vec<u16> = command.encode_utf16().chain(std::iter::once(0)).collect();
             let status = unsafe {
                 RegSetValueExW(
                     hkey,

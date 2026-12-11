@@ -49,7 +49,11 @@ mod win {
                 Some(h) if h != 0 => h as HICON,
                 _ => unsafe { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) },
             };
-            for (dst, src) in data.szTip.iter_mut().zip(config.tooltip.encode_utf16()) {
+            let room = data.szTip.len() - 1;
+            for (dst, src) in data.szTip[..room]
+                .iter_mut()
+                .zip(config.tooltip.encode_utf16())
+            {
                 *dst = src;
             }
             let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &data) };

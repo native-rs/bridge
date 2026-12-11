@@ -1,13 +1,14 @@
-//! Low-level Windows 11 integration and local IPC layer for the `native.` ecosystem.
+//! Windows integration and local IPC for native. components.
 //!
-//! Keeps background processes lightweight (Win32-only, zero GPU context until a window is shown),
-//! provides session-scoped Named Pipe IPC, RAII global hotkeys, tray icon, per-user autostart,
-//! system theme detection, single-instance locking, and Win11 DWM Mica/corner styling.
+//! A resident process built on this crate needs only Win32: a message-only window for hotkeys
+//! and tray events, a session-scoped Named Pipe, a single-instance lock and autostart. No GPU
+//! context is created here; the UI process applies DWM chrome through [`window`].
 
 pub mod autostart;
 pub mod hotkey;
 pub mod instance;
 pub mod ipc;
+pub mod message_window;
 pub mod theme;
 pub mod tray;
 pub mod window;

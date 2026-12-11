@@ -71,7 +71,9 @@ mod win {
         Ok(())
     }
 
-    /// Applies Windows 11 DWM dark mode, rounded corners, and Mica/Acrylic backdrop to an `HWND`.
+    /// Applies dark mode, corner preference and backdrop to an `HWND`.
+    ///
+    /// All three are attempted; the first failure, if any, is returned.
     pub fn apply_chrome(hwnd: isize, chrome: WindowChrome) -> Result<(), WindowError> {
         let hwnd = hwnd as HWND;
         let dark: u32 = u32::from(chrome.dark_mode);
@@ -88,10 +90,13 @@ mod win {
             Backdrop::MicaAlt => 4,
         };
 
-        set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, dark)?;
-        set_attr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, corner)?;
-        set_attr(hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32, backdrop)?;
-        Ok(())
+        // Each attribute is independent: an older build may reject one and accept the rest.
+        let results = [
+            set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, dark),
+            set_attr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, corner),
+            set_attr(hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32, backdrop),
+        ];
+        results.into_iter().collect()
     }
 }
 
