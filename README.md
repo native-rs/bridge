@@ -3,7 +3,7 @@
   <img src="media/bridge-light.svg" alt="native. / bridge" width="100%">
 </picture>
 
-Снял фрагмент в одном приложении, вернул его из истории в другом. Bridge задуман для таких переходов между инструментами.
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Снял фрагмент в одном приложении, вернул его из истории в другом. Bridge задуман для таких переходов между инструментами.
 
 В разработке · [Предложить сценарий](https://github.com/native-rs/bridge/issues/new)
 
