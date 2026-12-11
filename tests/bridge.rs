@@ -8,10 +8,10 @@ use std::io::Cursor;
 
 #[test]
 fn pipe_and_mutex_names_reject_invalid_ids() {
-    assert_eq!(pipe_path("host").unwrap(), r"\\.\pipe\native.host");
+    assert_eq!(pipe_path("host", 1).unwrap(), r"\\.\pipe\native.host.1");
     assert_eq!(mutex_name("clip").unwrap(), "Local\\native.clip.instance");
     assert!(matches!(
-        pipe_path("../evil"),
+        pipe_path("../evil", 1),
         Err(IpcError::InvalidEndpoint)
     ));
     assert!(matches!(

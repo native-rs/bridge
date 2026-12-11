@@ -17,8 +17,8 @@ pub enum IpcError {
     Io(#[from] io::Error),
 }
 
-/// Formats a Windows Named Pipe path for a `native.` endpoint (e.g. `host`, `clip`, `run`).
-pub fn pipe_path(endpoint: &str) -> Result<String, IpcError> {
+/// Formats a session-scoped Windows Named Pipe path for a `native.` endpoint (e.g. `host`, `clip`, `run`).
+pub fn pipe_path(endpoint: &str, session_id: u32) -> Result<String, IpcError> {
     if endpoint.is_empty()
         || endpoint.len() > 48
         || !endpoint
@@ -27,7 +27,7 @@ pub fn pipe_path(endpoint: &str) -> Result<String, IpcError> {
     {
         return Err(IpcError::InvalidEndpoint);
     }
-    Ok(format!(r"\\.\pipe\native.{endpoint}"))
+    Ok(format!(r"\\.\pipe\native.{endpoint}.{session_id}"))
 }
 
 /// Writes a single 4-byte little-endian length-prefixed frame.
