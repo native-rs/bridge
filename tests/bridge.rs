@@ -68,6 +68,7 @@ fn hotkey_tray_theme_and_chrome_defaults() {
         id: 1,
         tooltip: "native. Clip".to_string(),
         callback_message: 0x8001,
+        icon_handle: None,
     };
     assert_eq!(tray.id, 1);
 }
