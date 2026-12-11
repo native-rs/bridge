@@ -40,8 +40,9 @@ pub fn run_command(exe_path: &str) -> Result<String, AutostartError> {
 mod win {
     use super::{AutostartError, run_command, validate_entry_name};
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
-        RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+        RegSetValueExW,
     };
 
     const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0";
@@ -56,15 +57,34 @@ mod win {
         };
         let subkey: Vec<u16> = RUN_SUBKEY.encode_utf16().collect();
         let mut hkey: HKEY = std::ptr::null_mut();
+        // A fresh profile may have no `Run` key yet: create it when enabling,
+        // and treat its absence as already disabled.
         let status = unsafe {
-            RegOpenKeyExW(
-                HKEY_CURRENT_USER,
-                subkey.as_ptr(),
-                0,
-                KEY_SET_VALUE,
-                &mut hkey,
-            )
+            if enabled {
+                RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    subkey.as_ptr(),
+                    0,
+                    std::ptr::null(),
+                    REG_OPTION_NON_VOLATILE,
+                    KEY_SET_VALUE,
+                    std::ptr::null(),
+                    &mut hkey,
+                    std::ptr::null_mut(),
+                )
+            } else {
+                RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    subkey.as_ptr(),
+                    0,
+                    KEY_SET_VALUE,
+                    &mut hkey,
+                )
+            }
         };
+        if status == 2 && !enabled {
+            return Ok(());
+        }
         if status != 0 {
             return Err(AutostartError::Registry(status));
         }
