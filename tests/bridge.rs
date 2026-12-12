@@ -212,3 +212,15 @@ mod windows {
         assert_eq!(seen, [1, 2, 3]);
     }
 }
+
+#[test]
+fn full_length_sdk_ids_fit_every_windows_name() {
+    for size in [32, 33, 48, 49] {
+        let id = "a".repeat(size);
+        let full = format!("native.{id}");
+        let valid = size <= 48;
+        assert_eq!(pipe_path(&id, 1).is_ok(), valid);
+        assert_eq!(mutex_name(&id).is_ok(), valid);
+        assert_eq!(validate_entry_name(&full).is_ok(), valid);
+    }
+}
