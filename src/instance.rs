@@ -14,7 +14,7 @@ pub enum InstanceError {
 
 /// Formats the per-session Windows mutex name for a `native.` application.
 pub fn mutex_name(app_id: &str) -> Result<String, InstanceError> {
-    if app_id.is_empty()
+    if !app_id.starts_with(|c: char| c.is_ascii_lowercase())
         || app_id.len() > 48
         || !app_id
             .bytes()

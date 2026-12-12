@@ -30,3 +30,7 @@ cargo test --locked
 [Срез](https://github.com/native-rs/srez) · [Clip](https://github.com/native-rs/clip)
 
 [Весь каталог](https://github.com/native-rs#компоненты)
+
+## Диспетчер команд
+
+`cargo run --bin native-host -- --serve` включает локальный обмен. В другом терминале `cargo run --bin native-host -- --probe` проверяет чтение каталога. Автозагрузка не включается. [Архитектура и ограничения](ARCHITECTURE.md)
