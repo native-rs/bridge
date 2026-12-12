@@ -47,3 +47,27 @@ fn real_host_catalog() {
     }
     assert!(child.wait().unwrap().success() && success);
 }
+
+#[test]
+fn transfer_respects_the_link_and_never_uses_an_unregistered_handler() {
+    let dir =
+        std::env::temp_dir().join(request("native.path", Action::Hello {}).unwrap().request_id);
+    let catalog = Catalog::new(dir.clone()).unwrap();
+    let req = request(
+        "native.path",
+        Action::TransferStatus {
+            operation_id: "11111111-2222-3333-4444-555555555555".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        native_bridge::host::handle(&catalog, &req).status,
+        Status::Unavailable
+    );
+    catalog.set_enabled("native.path", false).unwrap();
+    assert_eq!(
+        native_bridge::host::handle(&catalog, &req).status,
+        Status::Denied
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
