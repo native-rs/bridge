@@ -83,9 +83,8 @@ mod win {
 
         // Each attribute is independent: an older build may reject one and accept the rest.
         let dark_result = set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, dark);
-        // Keep the existing Bridge contract: the caller passes its own live HWND
-        // from the UI thread. Generic preference only; no Path border policy.
-        let hr = unsafe { request_corner_preference(hwnd, chrome.corners) };
+        // Bridge keeps the generic corner path; no Path border policy.
+        let hr = request_corner_preference(hwnd as isize, chrome.corners);
         let corner_result = if hr < 0 {
             Err(WindowError::DwmFailed {
                 attribute: DWMWA_WINDOW_CORNER_PREFERENCE as u32,
