@@ -1,0 +1,25 @@
+name: Released provider on Windows
+on:
+  push:
+    branches: ['qa/released-peek-provider-ipc']
+  pull_request:
+    paths: ['examples/provider_probe.rs','qa/released-provider/**','.github/workflows/released-provider.yml']
+permissions: {contents: read}
+jobs:
+  provider:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build the unchanged broker and bounded test caller
+        run: cargo build --locked --release --bin native-host --example provider_probe
+      - name: Open a real published Peek through a named pipe (and without a host)
+        shell: pwsh
+        run: ./qa/released-provider/gate.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-provider-evidence
+          path: ${{ runner.temp }}/bridge-view-evidence
+          if-no-files-found: warn
