@@ -16,7 +16,17 @@ if(!(Test-Path $pe)){throw 'Installer did not provide Peek'}
 $f=Join-Path $env:RUNNER_TEMP 'bridge-proof-plain.txt'
 $want="ALPINE RECEIPT 4189; FOLDER 653; MEETING 582"
 [IO.File]::WriteAllText($f,$want,[Text.UTF8Encoding]::new($false))
-function Req([string[]]$argv){$j=& $probe @argv;if($LASTEXITCODE -ne 0){throw "request failed $argv"}; return ($j|ConvertFrom-Json)}
+function Req([string[]]$argv){
+ $seq=[Guid]::NewGuid().ToString('N'); $out=Join-Path $env:RUNNER_TEMP "$seq.json";$err=Join-Path $env:RUNNER_TEMP "$seq.err"
+ Write-Host "request: $($argv[0])"
+ $quoted=@($argv|ForEach-Object {'"'+$_+'"'})
+ $p=Start-Process $probe -ArgumentList $quoted -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+ try{
+  if(!$p.WaitForExit(18000)){ $p.Kill(); throw "Probe did not complete $($argv[0]) (probe PID $($p.Id))" }
+  if($p.ExitCode -ne 0){throw "Probe $($argv[0]) exit $($p.ExitCode): $(Get-Content -Raw -LiteralPath $err)"}
+  return (Get-Content -LiteralPath $out -Raw | ConvertFrom-Json)
+ }finally{$p.Dispose()}
+}
 function AssertStatus($resp,[string]$s){if($resp.status -ne $s){throw "Unexpected status $($resp|ConvertTo-Json -Compress) vs $s"}}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type @'
@@ -109,7 +119,30 @@ function Fingerprint-View($p,[string]$phase) {
   } finally{$bmp.Dispose()}
  } finally{Finish $p}
 }
+Add-Type @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class ReadFixtureText {
+  private delegate bool EnumCb(IntPtr h, IntPtr u);
+  [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr p,EnumCb cb,IntPtr u);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h,StringBuilder name,int n);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h,out uint id);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,UIntPtr cap,StringBuilder b,uint flags,uint timeout,out UIntPtr count);
+  public static string FromNotepad(IntPtr h,uint pid) {
+    string actual=""; EnumChildWindows(h,(child,ignored)=>{
+      uint id; GetWindowThreadProcessId(child,out id);if(id!=pid)return true;
+      var name=new StringBuilder(128);GetClassName(child,name,128);
+      if(name.ToString()!="Edit" && !name.ToString().StartsWith("RichEdit",StringComparison.OrdinalIgnoreCase))return true;
+      var text=new StringBuilder(512);UIntPtr count;
+      if(SendMessageTimeout(child,13,(UIntPtr)512,text,2,1000,out count)!=IntPtr.Zero && count.ToUInt64()>0)
+        {actual=text.ToString();return false;}return true;
+    },IntPtr.Zero); return actual;
+  }
+}
+'@
 function Stock([string]$why) {
+ Write-Host "actual stock UI: $why"
  # Reference client policy explicitly used in this test, NOT claimed to be a shipped Shell feature.
  $n=Join-Path $env:WINDIR 'System32/notepad.exe'
  if(@(Get-Process Peek -ErrorAction SilentlyContinue).Count){throw 'A refused operation still opened Peek'}
@@ -117,21 +150,16 @@ function Stock([string]$why) {
  try{
   Await-Window $p
   if($p.Path -ine $n -or $p.MainWindowTitle -notlike '*bridge-proof-plain*'){throw "Stock action did not open fixture: $($p.MainWindowTitle)"}
-  # Server editions expose classic Notepad text as Document on some builds, not Edit.
-  # Read through ordinary copy on this synthetic, foreground-only desktop instead of
-  # binding the proof to an accessibility provider's control-kind label.
-  [void](Foreground $p)
-  [Windows.Forms.Clipboard]::SetText('EMPTY BRIDGE FIXTURE')
-  [Windows.Forms.SendKeys]::SendWait('^a')
-  [void](Foreground $p)
-  [Windows.Forms.SendKeys]::SendWait('^c')
-  $actual='';for($i=0;$i -lt 20;$i++) {Start-Sleep -Milliseconds 100;$actual=[Windows.Forms.Clipboard]::GetText();if($actual.Trim() -ceq $want){break}}
+  # Server editions expose classic Notepad text as UIA "Document" rather than "Edit".
+  # Read the tested program's own descendant editor through a timeout-bounded WM_GETTEXT.
+  $actual=[ReadFixtureText]::FromNotepad($p.MainWindowHandle,[uint32]$p.Id)
   if($actual.Trim() -cne $want){throw 'Stock fallback rendered wrong file'}
   $records.Add([ordered]@{phase=$why;stock=$p.ProcessName;pid=$p.Id;fixture_content_verified=$true;source='reference-consumer-policy'})
  }finally{Finish $p}
 }
 $service=$null
 try{
+ Write-Host "direct positive and negative UI references"
  $reference=Fingerprint-View (Start-Process $pe -PassThru -ArgumentList ('"'+$f+'"')) 'published-standalone'
  $bad=Join-Path $env:RUNNER_TEMP 'bridge-proof-control.txt';[IO.File]::WriteAllBytes($bad,[byte[]]@(1,0,2,0,3))
  $negative=Fingerprint-View (Start-Process $pe -PassThru -ArgumentList ('"'+$bad+'"')) 'binary-control'
