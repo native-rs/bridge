@@ -117,14 +117,15 @@ function Stock([string]$why) {
  try{
   Await-Window $p
   if($p.Path -ine $n -or $p.MainWindowTitle -notlike '*bridge-proof-plain*'){throw "Stock action did not open fixture: $($p.MainWindowTitle)"}
-  Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-  $w=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-  $e=$w.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit))
-  if(!$e){throw 'Missing Notepad edit'}
-  $v=$null
-  if($e.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$v)){$actual=$v.Current.Value}
-  elseif($e.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern,[ref]$v)){$actual=$v.DocumentRange.GetText(-1)}
-  else{throw 'Notepad cannot attest fixture content'}
+  # Server editions expose classic Notepad text as Document on some builds, not Edit.
+  # Read through ordinary copy on this synthetic, foreground-only desktop instead of
+  # binding the proof to an accessibility provider's control-kind label.
+  [void](Foreground $p)
+  [Windows.Forms.Clipboard]::SetText('EMPTY BRIDGE FIXTURE')
+  [Windows.Forms.SendKeys]::SendWait('^a')
+  [void](Foreground $p)
+  [Windows.Forms.SendKeys]::SendWait('^c')
+  $actual='';for($i=0;$i -lt 20;$i++) {Start-Sleep -Milliseconds 100;$actual=[Windows.Forms.Clipboard]::GetText();if($actual.Trim() -ceq $want){break}}
   if($actual.Trim() -cne $want){throw 'Stock fallback rendered wrong file'}
   $records.Add([ordered]@{phase=$why;stock=$p.ProcessName;pid=$p.Id;fixture_content_verified=$true;source='reference-consumer-policy'})
  }finally{Finish $p}
