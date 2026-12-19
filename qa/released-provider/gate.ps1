@@ -179,6 +179,18 @@ try{
  $found=Req @('providers');AssertStatus $found 'ok'; if(@($found.result|Where-Object id -eq 'native.peek').Count){throw 'Disabled provider still advertised'}
  AssertStatus (Req @('open',$f)) 'denied'; Stock 'explicit-off'
  $enabled=Req @('enable');if(!$enabled.enabled){throw 'Could not enable'}
+ # A discovered and enabled real executable can fail BEFORE Windows creates a process.
+ # Hold the exact PE with FileShare.None, neither modifying it nor substituting a fixture.
+ $before=(Get-FileHash $pe).Hash
+ $lock=[IO.File]::Open($pe,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+ try{
+   $lost=Req @('open',$f)
+   if($lost.status -notin @('unavailable','denied') -or $lost.result){throw 'Busy PE unexpectedly accepted'}
+   if(@(Get-Process Peek -ErrorAction SilentlyContinue).Count){throw 'Unexpected provider after prelaunch rejection'}
+   $records.Add([ordered]@{phase='pre-launch-sharing-refusal';status=$lost.status;no_provider_process=$true})
+   Stock 'known-pre-launch-refusal'
+ }finally{$lock.Dispose()}
+ if((Get-FileHash $pe).Hash -cne $before){throw 'Provider was modified'}
  $service.Kill();$service.WaitForExit(5000)|Out-Null;$service.Dispose();$service=$null
  $direct=Req @('dispatch',$f);AssertStatus $direct 'accepted'
  $screen2=Fingerprint-View (Get-Process -Id $direct.result.pid) 'no-host-local-dispatch'
