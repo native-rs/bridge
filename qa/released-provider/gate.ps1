@@ -140,6 +140,8 @@ try{
  if(!$online){throw 'real native-host never accepted catalog requests'}
  $hello=Req @('hello');AssertStatus $hello 'ok';if($hello.result.service -ne 'native.host'){throw 'Wrong broker'}
  $found=Req @('providers');AssertStatus $found 'ok';$hit=@($found.result|Where-Object {$_.id -eq 'native.peek'})
+ $localItem=(Get-Item -LiteralPath $dir);$localExe=(Get-Item -LiteralPath $pe)
+ [ordered]@{broker=$service.Path;profile=$env:LOCALAPPDATA;appdir=$dir;expected=$pe;attrs_dir=[string]$localItem.Attributes;attrs_pe=[string]$localExe.Attributes;manifest=(Get-Content -Raw (Join-Path $dir 'native.json'));response=$found;matched=$hit}|ConvertTo-Json -Depth 8|Tee-Object -FilePath (Join-Path $evidence 'discovery.json')|Write-Host
  if($hit.Count -ne 1 -or $hit[0].executable -ine $pe -or $hit[0].actions -notcontains 'file.preview'){throw 'Genuine provider not found'}
  $remote=Req @('open',$f);AssertStatus $remote 'accepted'
  $screen=Fingerprint-View (Get-Process -Id $remote.result.pid) 'broker-ipc'
