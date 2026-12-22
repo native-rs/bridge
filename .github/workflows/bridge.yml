@@ -16,6 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Verify the standalone bridge on its advertised Rust 1.87 floor
+        if: runner.os == 'Linux'
+        run: |
+          rustup toolchain install 1.87.0 --profile minimal
+          cargo +1.87.0 check --locked --all-targets
       - run: cargo +stable test --locked
       - name: Confirm owner sync on a real Windows message loop
         if: runner.os == 'Windows' && github.event_name == 'pull_request'

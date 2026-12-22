@@ -37,7 +37,7 @@ dependencies = [
 [[package]]
 name = "native-window-chrome"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/sdk?rev=c4f2f3a00281db3d3b2c9724faeaada6d8b7f43a#c4f2f3a00281db3d3b2c9724faeaada6d8b7f43a"
+source = "git+https://github.com/native-rs/sdk?rev=67d01a2783b73f288c7a04e0262c3ce936ded147#67d01a2783b73f288c7a04e0262c3ce936ded147"
 dependencies = [
  "windows-sys 0.61.2",
 ]
