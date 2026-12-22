@@ -6,10 +6,17 @@ $evidence=(New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'bridg
 $dir=Join-Path $env:LOCALAPPDATA 'Programs/native/apps/peek'; $pe=Join-Path $dir 'peek.exe'
 if(Test-Path $dir){throw 'Refuse pre-existing installation'}
 $broker=(Resolve-Path 'target/release/native-host.exe').Path; $probe=(Resolve-Path 'target/release/examples/provider_probe.exe').Path
-$a='Peek-Preview-Setup-0.1.1-x64.exe'; $installer=Join-Path $env:RUNNER_TEMP $a
-$tag='light-v0.3.6'; $sha='d35b6a3d3c2e26ce9936fdea87e94523013382f8639ede0bf2bcf4f78682156a'
+# Both fixtures are immutable published x64 installers, not a local mock.
+$version = $env:PEEK_TEST_VERSION
+if (!$version) { $version = '0.1.2' }
+switch ($version) {
+ '0.1.1' { $tag='light-v0.3.6'; $size=7900475; $sha='d35b6a3d3c2e26ce9936fdea87e94523013382f8639ede0bf2bcf4f78682156a' }
+ '0.1.2' { $tag='light-v0.3.7'; $size=7900739; $sha='b54fca5b5ba1bf9a2646c91d7d4a56906e37a1d6669280a485377708c2d1b316' }
+ default { throw "Unsupported protocol fixture: $version" }
+}
+$a="Peek-Preview-Setup-$version-x64.exe"; $installer=Join-Path $env:RUNNER_TEMP $a
 Invoke-WebRequest "https://github.com/native-rs/path/releases/download/$tag/$a" -OutFile $installer
-if((Get-FileHash $installer).Hash -ine $sha -or (Get-Item $installer).Length -ne 7900475){throw 'Published installer mismatch'}
+if((Get-FileHash $installer).Hash -ine $sha -or (Get-Item $installer).Length -ne $size){throw 'Published installer mismatch'}
 function Setup([string]$file){$p=Start-Process $file -ArgumentList '/silent' -PassThru; try{if(!$p.WaitForExit(60000) -or $p.ExitCode -ne 0){throw "Installer failed $file"}}finally{$p.Dispose()}}
 Setup $installer
 if(!(Test-Path $pe)){throw 'Installer did not provide Peek'}
